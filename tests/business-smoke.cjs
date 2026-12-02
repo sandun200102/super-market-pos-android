@@ -1,11 +1,13 @@
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const data={};const wrap=v=>JSON.stringify({ok:true,value:v});
-const native={get:k=>wrap(data[k]??'null'),write:j=>{Object.assign(data,JSON.parse(j));return wrap(true)},uuid:()=>wrap(crypto.randomUUID()),hash:(p,s)=>wrap(crypto.createHash('sha256').update(s+p).digest('hex')),dump:()=>wrap(JSON.stringify(Object.fromEntries(Object.entries(data).map(([k,v])=>[k,JSON.parse(v)])))),restore:j=>{for(let k of Object.keys(data))delete data[k];for(let [k,v] of Object.entries(JSON.parse(j)))data[k]=JSON.stringify(v);return wrap(true)},request:(id,kind,args)=>{if(kind==='save')saved=JSON.parse(args).text;queueMicrotask(()=>context.androidResult(id,true,kind==='open'?saved:true))}};
+const native={verifyVendor:p=>wrap(p==='developer-test-123'),get:k=>wrap(data[k]??'null'),write:j=>{Object.assign(data,JSON.parse(j));return wrap(true)},uuid:()=>wrap(crypto.randomUUID()),hash:(p,s)=>wrap(crypto.createHash('sha256').update(s+p).digest('hex')),dump:()=>wrap(JSON.stringify(Object.fromEntries(Object.entries(data).map(([k,v])=>[k,JSON.parse(v)])))),restore:j=>{for(let k of Object.keys(data))delete data[k];for(let [k,v] of Object.entries(JSON.parse(j)))data[k]=JSON.stringify(v);return wrap(true)},request:(id,kind,args)=>{if(kind==='save')saved=JSON.parse(args).text;queueMicrotask(()=>context.androidResult(id,true,kind==='open'?saved:true))}};
 let saved;const context=vm.createContext({AndroidPOS:native,console,Date,Math,JSON,Map,Set,Promise});context.window=context;vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/android-backend.js'),'utf8'),context);const call=(a,x)=>context.pos.call(a,x);
 (async()=>{
  assert.equal((await call('status')).needsDeveloper,true);
  await assert.rejects(call('verifyDeveloper',{key:'short'}));
+ await assert.rejects(call('verifyDeveloper',{key:'client-chosen-long-password'}));
+ await assert.rejects(call('setup',{n:'admin',p:'test-password',confirm:'test-password'}));
  await call('verifyDeveloper',{key:'developer-test-123'});await call('setup',{n:'admin',p:'test-password',confirm:'test-password'});
  await assert.rejects(call('login',{n:'admin',p:'wrong'}));await call('login',{n:'admin',p:'test-password'});
  await call('save',{k:'products',v:[{id:1,name:'Rice',name_si:'සහල්',barcode:'1234567890',type:'KG',stock:0,cost:0,retail:250,wholesale:240,reorder:1,minWholesale:0}]});
@@ -16,6 +18,6 @@ let saved;const context=vm.createContext({AndroidPOS:native,console,Date,Math,JS
  await assert.rejects(call('sale',{lines:[{id:1,qty:1,overridePrice:100}],payment:'Cash'}),/LOSS_CONFIRM_REQUIRED/);
  assert.equal((await call('read',{m:'Stock'})).products[0].stock,8);
  await call('backup');assert.equal(JSON.parse(saved).format,'easybilling-android-v1');
- await call('verifySettings',{key:'developer-test-123'});await call('restore');await call('login',{n:'admin',p:'test-password'});assert.equal((await call('read',{m:'Stock'})).products[0].stock,8);
+ await assert.rejects(call('verifySettings',{key:'client-chosen-long-password'}));await call('verifySettings',{key:'developer-test-123'});await call('restore');await call('login',{n:'admin',p:'test-password'});assert.equal((await call('read',{m:'Stock'})).products[0].stock,8);
  await call('logout');await assert.rejects(call('read',{m:'Overview'}));console.log('PASS: setup/login, GRN, FIFO sale, hold/resume, loss warning, stock, backup/restore, access guard (mock native bridge)');
 })().catch(e=>{console.error(e);process.exitCode=1});
