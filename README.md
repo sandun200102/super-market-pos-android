@@ -38,5 +38,5 @@ V1.3.6: camera permission is requested by the bundled ZXing capture activity; Ne
 - SDK-fix workflow retained, output `EasyBilling-Android-v1.3.7.apk`.
 - Native-bridge smoke tests and JS syntax pass. Browser navigation was blocked by the test environment; Android compilation and device visual/hardware validation not performed.
 
-### v1.3.8 Camera fix
-Barcode scan uses explicit in-app ZXing activity and requests camera permission before launch. Product photo/document pickers remain separate. Physical camera and APK compilation require testing. Artifact: EasyBilling-Android-v1.3.8.apk.
+### v1.3.9 Camera fix
+Barcode scan uses explicit in-app ZXing activity and requests camera permission before launch. Product photo/document pickers remain separate. Physical camera and APK compilation require testing. Artifact: EasyBilling-Android-v1.3.9.apk.
