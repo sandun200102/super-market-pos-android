@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
     private int pickerId=-1; private String pickerKind; private JSONObject pickerArgs;
     private int bluetoothId=-1, cameraId=-1; private JSONObject bluetoothArgs; private String bluetoothKind;
     private final ArrayList<WebView> printViews=new ArrayList<>();
-    private static final int PICK=501, BT=502;
+    private static final int PICK=501, BT=502, CAMERA_PERMISSION=503;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         db=openOrCreateDatabase("pos.sqlite",MODE_PRIVATE,null);
@@ -79,12 +79,30 @@ public class MainActivity extends Activity {
             case "open":case "image":case "save": {if(pickerId!=-1)throw new Exception("Another document operation is active");Intent i=new Intent(kind.equals("save")?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(kind.equals("image")?"image/*":a.optString("mime","*/*"));if(kind.equals("save"))i.putExtra(Intent.EXTRA_TITLE,a.getString("name"));pickerId=id;pickerKind=kind;pickerArgs=a;try{startActivityForResult(i,PICK);}catch(Exception e){pickerId=-1;throw e;}break;}
             case "print": print(id,a);break;
             case "drawer": io.execute(()->{try{send(a.optString("host"),a.optInt("port",9100),new byte[]{27,112,0,25,(byte)250});reply(id,true,true);}catch(Exception e){reply(id,false,e.getMessage());}});break;
-            case "cameraScan": {if(cameraId!=-1)throw new Exception("Scanner already open");cameraId=id;try{new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.ALL_CODE_TYPES).setPrompt("Scan product barcode").setBeepEnabled(true).setOrientationLocked(false).initiateScan();}catch(Exception e){cameraId=-1;throw e;}break;}
+            case "cameraScan": {
+                if(cameraId!=-1)throw new Exception("Scanner already open");
+                cameraId=id;
+                if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);
+                else launchScanner();
+                break;}
             case "pairedDevices": case "btTest": case "rawReceipt": case "rawLabel": case "btDrawer": {
                 boolean needsBt=!kind.equals("rawLabel")||a.optString("mode").equals("bluetooth");
                 if(needsBt&&Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){if(bluetoothId!=-1)throw new Exception("Bluetooth permission request already active");bluetoothId=id;bluetoothArgs=a;bluetoothKind=kind;requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},BT);}else bluetoothOperation(id,kind,a);break;}
             default:throw new Exception("Unsupported Android operation");
         }
+    }
+    private void launchScanner(){
+        try{
+            IntentIntegrator integrator=new IntentIntegrator(this);
+            integrator.setCaptureActivity(BarcodeCaptureActivity.class);
+            integrator.setDesiredBarcodeFormats(IntentIntegrator.ALL_CODE_TYPES);
+            integrator.setPrompt("Scan product barcode");
+            integrator.setBeepEnabled(true);
+            integrator.setOrientationLocked(false);
+            Intent scan=integrator.createScanIntent();
+            scan.setClass(this,BarcodeCaptureActivity.class);
+            startActivityForResult(scan,IntentIntegrator.REQUEST_CODE);
+        }catch(Exception e){int id=cameraId;cameraId=-1;reply(id,false,"Cannot open barcode camera: "+e.getMessage());}
     }
     @Override protected void onActivityResult(int request,int status,Intent data){super.onActivityResult(request,status,data);IntentResult scan=IntentIntegrator.parseActivityResult(request,status,data);if(scan!=null&&cameraId>=0){int id=cameraId;cameraId=-1;reply(id,true,scan.getContents());return;}if(request!=PICK||pickerId<0)return;final int id=pickerId;final String kind=pickerKind;final JSONObject a=pickerArgs;pickerId=-1;if(status!=RESULT_OK||data==null||data.getData()==null){reply(id,true,kind.equals("save")?false:null);return;}Uri uri=data.getData();io.execute(()->{try{if(kind.equals("save")){try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Cannot open document");out.write(a.getString("text").getBytes(StandardCharsets.UTF_8));}reply(id,true,true);}else{int cap=kind.equals("image")?512000:64*1024*1024;ByteArrayOutputStream b=new ByteArrayOutputStream();try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Cannot open document");byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(b.size()+n>cap)throw new IOException("File exceeds size limit");b.write(buf,0,n);}}if(kind.equals("image")){String type=getContentResolver().getType(uri);if(!Arrays.asList("image/png","image/jpeg","image/webp").contains(type))throw new IOException("Select PNG, JPEG or WEBP");reply(id,true,"data:"+type+";base64,"+Base64.encodeToString(b.toByteArray(),Base64.NO_WRAP));}else reply(id,true,b.toString("UTF-8"));}}catch(Exception e){reply(id,false,e.getMessage());}});}
     private void print(int id,JSONObject a)throws Exception{String html=a.getString("html");if(html.length()>4000000)throw new Exception("Print document too large");WebView p=new WebView(this);printViews.add(p);p.getSettings().setJavaScriptEnabled(false);p.getSettings().setAllowFileAccess(false);p.getSettings().setAllowContentAccess(false);p.getSettings().setBlockNetworkLoads(true);p.setWebViewClient(new WebViewClient(){boolean done=false;@Override public void onPageFinished(WebView v,String url){if(done)return;done=true;try{PrintManager pm=(PrintManager)getSystemService(PRINT_SERVICE);PrintDocumentAdapter delegate=v.createPrintDocumentAdapter("Easy Billing");PrintDocumentAdapter wrapper=new PrintDocumentAdapter(){@Override public void onStart(){delegate.onStart();}@Override public void onLayout(PrintAttributes oldA,PrintAttributes newA,CancellationSignal c,LayoutResultCallback cb,Bundle extras){delegate.onLayout(oldA,newA,c,cb,extras);}@Override public void onWrite(PageRange[] pages,ParcelFileDescriptor fd,CancellationSignal c,WriteResultCallback cb){delegate.onWrite(pages,fd,c,cb);}@Override public void onFinish(){delegate.onFinish();printViews.remove(v);v.destroy();}};pm.print("Easy Billing "+a.optString("kind","document"),wrapper,new PrintAttributes.Builder().setMinMargins(PrintAttributes.Margins.NO_MARGINS).build());reply(id,true,true);}catch(Exception e){reply(id,false,e.getMessage());}}});p.loadDataWithBaseURL(null,html,"text/html","UTF-8",null);}
@@ -104,7 +122,7 @@ public class MainActivity extends Activity {
     }
     private static void feed(ByteArrayOutputStream out,int mm)throws IOException{int dots=Math.max(0,Math.min(100,mm))*8;while(dots>0){int n=Math.min(255,dots);out.write(new byte[]{27,74,(byte)n});dots-=n;}}
     private static void raster(ByteArrayOutputStream out,Bitmap b)throws IOException{int w=b.getWidth(),stride=w/8;for(int y=0;y<b.getHeight();y+=24){int rows=Math.min(24,b.getHeight()-y);byte[] bits=new byte[stride*rows];int[] pixels=new int[w*rows];b.getPixels(pixels,0,w,0,y,w,rows);for(int i=0;i<pixels.length;i++){int c=pixels[i];if(Color.red(c)*299+Color.green(c)*587+Color.blue(c)*114<160000)bits[i/8]|=(byte)(128>>(i%8));}out.write(new byte[]{29,118,48,0,(byte)stride,(byte)(stride>>8),(byte)rows,(byte)(rows>>8)});out.write(bits);}}
-    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==BT&&bluetoothId>=0){int id=bluetoothId;JSONObject a=bluetoothArgs;String kind=bluetoothKind;bluetoothId=-1;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)bluetoothOperation(id,kind,a);else reply(id,false,"Bluetooth permission denied");}}
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==CAMERA_PERMISSION&&cameraId>=0){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)launchScanner();else{int id=cameraId;cameraId=-1;reply(id,false,"Camera permission denied. Allow Camera in Android Settings > Apps > Easy Billing POS > Permissions.");}return;}if(code==BT&&bluetoothId>=0){int id=bluetoothId;JSONObject a=bluetoothArgs;String kind=bluetoothKind;bluetoothId=-1;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)bluetoothOperation(id,kind,a);else reply(id,false,"Bluetooth permission denied");}}
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("(()=>{let d=document.querySelector('dialog[open]');if(d){let b=d.querySelector('.dialog-close');if(b)b.click();else d.close();return;}let aside=document.querySelector('aside.expanded');if(aside){aside.classList.remove('expanded');return;}let b=document.querySelector('#backPage:not([disabled])');if(b)b.click();})()",null);}
     @Override protected void onDestroy(){io.shutdown();for(WebView p:printViews)p.destroy();if(web!=null){web.removeJavascriptInterface("AndroidPOS");web.destroy();web=null;}super.onDestroy();}
 }
