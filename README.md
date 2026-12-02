@@ -28,3 +28,12 @@ All 15 original module pages and core business handlers are retained: Overview, 
 `node tests/business-smoke.cjs` runs original business handlers with a mocked native bridge (not real Android SQLite or native crypto). It checks setup/login, GRN, FIFO sale, hold/resume, loss warning, stock, backup/restore, and access guard. JavaScript syntax and archive integrity checked. Android SDK/Gradle and network unavailable in the authoring environment: APK compilation, installation, device layout, actual SQLite bridge, Android print service, scanner and physical hardware tests remain outstanding. This is a test source port, not a verified production APK. Do not use live shop data until end-to-end testing and security review are complete.
 
 V1.3.6: camera permission is requested by the bundled ZXing capture activity; Nearby Devices permission is required on Android 12+. No internet is needed for camera decoding after installation. Android compilation and physical tests have not been performed. GitHub build downloads ZXing dependency.
+
+### v1.3.7 Mobile layout update
+- Mobile top bar, permission-aware bottom navigation and dashboard shortcuts.
+- Mobile login card, uncropped setup artwork (contain), vertically scrollable authentication including keyboard resize.
+- Responsive table row cards, forms and dialogs at widths up to 850 CSS px; tablet layout at larger widths.
+- Checkout product browser collapses on narrow screens; camera and barcode field share a row. Existing payment and stock logic retained.
+- No horizontal scrolling intended for phone data grids. Long pages retain vertical scrolling so controls stay reachable.
+- SDK-fix workflow retained, output `EasyBilling-Android-v1.3.7.apk`.
+- Native-bridge smoke tests and JS syntax pass. Browser navigation was blocked by the test environment; Android compilation and device visual/hardware validation not performed.
